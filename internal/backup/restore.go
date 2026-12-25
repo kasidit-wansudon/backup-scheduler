@@ -40,12 +40,22 @@ func (b *Backup) database(name string) (Database, error) {
 }
 
 // RestoreDatabase loads a backup into the database it came from or, with into,
-// into another one on the same server. It does not touch a database that has
-// tables unless overwrite is set.
-func (b *Backup) RestoreDatabase(ctx context.Context, name, date, into string, overwrite bool) error {
+// into another one. It does not touch a database that has tables unless overwrite
+// is set. The account of the backup can only read, and the server may be the one
+// that is lost: what is set in at replaces the host and the login.
+func (b *Backup) RestoreDatabase(ctx context.Context, name, date, into string, overwrite bool, at Server) error {
 	db, err := b.database(name)
 	if err != nil {
 		return err
+	}
+	if at.Host != "" {
+		db.Host, db.Port = at.Host, at.Port
+	}
+	if at.User != "" {
+		db.User, db.Password = at.User, at.Password
+	}
+	if problems := db.Server.check(); len(problems) > 0 {
+		return errors.New(strings.Join(problems, "; "))
 	}
 	if into == "" {
 		into = db.Database
@@ -63,7 +73,7 @@ func (b *Backup) RestoreDatabase(ctx context.Context, name, date, into string, o
 			return err
 		}
 		if tables != "0" && !overwrite {
-			return fmt.Errorf("database %s already has %s tables; restore into another one with --into, or replace them with --overwrite", into, tables)
+			return fmt.Errorf("database %s on %s already has %s tables; restore into another one with --into, or replace them with --overwrite", into, db.Host, tables)
 		}
 		if err := createDatabase(ctx, login, into, file, true); err != nil {
 			return err
@@ -71,7 +81,7 @@ func (b *Backup) RestoreDatabase(ctx context.Context, name, date, into string, o
 		if err := open(file, func(r io.Reader) error { return loadMySQL(ctx, login, into, r) }); err != nil {
 			return fmt.Errorf("%s is only partly restored: %w", into, err)
 		}
-		b.log.Printf("%s: restored %s into database %s", name, o.Key, into)
+		b.log.Printf("%s: restored %s into database %s on %s", name, o.Key, into, db.Host)
 		return nil
 	})
 }
@@ -130,6 +140,9 @@ func (b *Backup) URL(ctx context.Context, name, date string, valid time.Duration
 	s, ok := b.store.(URLer)
 	if !ok {
 		return "", errors.New("only backups in S3 have a download link")
+	}
+	if valid < time.Second || valid > 7*24*time.Hour { // S3 would refuse the link only when somebody opens it
+		return "", errors.New("a link can be valid for one second to seven days (168h)")
 	}
 	catalog, err := b.Catalog(ctx)
 	if err != nil {

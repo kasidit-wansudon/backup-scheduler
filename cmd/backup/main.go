@@ -24,13 +24,15 @@ const usage = `usage: backup COMMAND [--config backup.yaml] [options]
   serve                                 stay and run on the schedule
   list [--db NAME | --files NAME]       show the stored backups
   restore --db NAME [--date DATE] [--into DATABASE] [--overwrite]
+          [--host HOST [--port PORT]] [--user NAME]
   restore --files NAME [--date DATE] --into DIRECTORY
   drill [--db NAME | --files NAME]      restore the newest backups to a scratch place and compare
   url --db NAME | --files NAME [--date DATE] [--expires 1h]
   config validate                       check the configuration file
 
 DATE is 2026-04-10 or, for one of several on a day, 2026-04-10_020000. Without
-it the newest backup is taken.
+it the newest backup is taken. The password for --user is read from the variable
+BACKUP_RESTORE_PASSWORD.
 `
 
 func main() {
@@ -61,6 +63,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var db, files, date, into string
 	var dryRun, overwrite bool
 	var expires time.Duration
+	var at backup.Server // to restore to
 	source := func() { fs.StringVar(&db, "db", "", "a database"); fs.StringVar(&files, "files", "", "a file source") }
 	switch command {
 	case "run":
@@ -73,6 +76,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		fs.StringVar(&date, "date", "", "day of the backup")
 		fs.StringVar(&into, "into", "", "database or directory to restore to")
 		fs.BoolVar(&overwrite, "overwrite", false, "replace the tables of a database that has some")
+		fs.StringVar(&at.Host, "host", "", "restore to this server instead of the configured one")
+		fs.IntVar(&at.Port, "port", 3306, "port of --host")
+		fs.StringVar(&at.User, "user", "", "log in as this user, with the password in BACKUP_RESTORE_PASSWORD")
 	case "url":
 		source()
 		fs.StringVar(&date, "date", "", "day of the backup")
@@ -125,7 +131,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if files != "" {
 			return b.RestoreFiles(ctx, files, date, into)
 		}
-		return b.RestoreDatabase(ctx, db, date, into, overwrite)
+		if at.User != "" {
+			var ok bool
+			if at.Password, ok = os.LookupEnv("BACKUP_RESTORE_PASSWORD"); !ok {
+				return errors.New("--user needs its password in the environment variable BACKUP_RESTORE_PASSWORD")
+			}
+		}
+		return b.RestoreDatabase(ctx, db, date, into, overwrite, at)
 	case "url":
 		link, err := b.URL(ctx, name, date, expires)
 		if err == nil {

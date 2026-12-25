@@ -212,10 +212,13 @@ func loadMySQL(ctx context.Context, login, database string, dump io.Reader) erro
 		cmd.Process.Kill() // half a statement must not be executed as if it were whole
 	}
 	in.Close()
-	if err := toolError(cmd, stderr, cmd.Wait()); err != nil && stderr.Len() > 0 {
-		return err
+	err = toolError(cmd, stderr, cmd.Wait())
+	if readErr != nil && stderr.Len() == 0 {
+		return readErr // the cause; that mysql was killed is the effect
 	}
-	return readErr
+	// Also without a message, for example when the system has killed it for its
+	// memory: the last statements were read by mysql, but not executed.
+	return err
 }
 
 // Around routines, triggers and events mysqldump writes

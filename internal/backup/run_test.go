@@ -281,6 +281,18 @@ func TestStopWhileWriting(t *testing.T) {
 	}
 }
 
+func TestInterruptedCopyIsNotStored(t *testing.T) {
+	b, src, _ := setup(t, "")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := b.store.Put(ctx, objectKey(Daily, "docs", b.now(), "tar.gz"), filepath.Join(src, "file"), "sum"); err == nil {
+		t.Error("no error")
+	}
+	if c := catalog(t, b); len(c) != 0 {
+		t.Errorf("half a file is listed as a backup: %v", keys(c))
+	}
+}
+
 func TestUnmountedStoreIsNotCreated(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "nas")
 	if _, err := OpenStore(t.Context(), &Config{Local: &LocalConfig{Dir: dir}}); err == nil {

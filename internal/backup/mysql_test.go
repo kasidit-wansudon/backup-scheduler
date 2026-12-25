@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 // The tests in this file need a MySQL server and an account that may do
@@ -115,7 +117,7 @@ func TestMySQLRestoreIntoACopyLeavesTheOriginalAlone(t *testing.T) {
 	// The original changes after the backup. mysqldump has written its name into
 	// the dump, in lines that would change it back.
 	sql(t, login, "ALTER DATABASE backup_test CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; DELETE FROM backup_test.orders WHERE id = 1")
-	if err := b.RestoreDatabase(t.Context(), "shop", "", "backup_test_copy", false); err != nil {
+	if err := b.RestoreDatabase(t.Context(), "shop", "", "backup_test_copy", false, Server{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := sql(t, login, charsetOf+"'backup_test'"); got != "utf8mb4_bin" {
@@ -145,17 +147,36 @@ func TestMySQLRestoreDoesNotReplaceTablesUnasked(t *testing.T) {
 		t.Fatal(err)
 	}
 	sql(t, login, "UPDATE backup_test.orders SET note = 'today' WHERE id = 1")
-	if err := b.RestoreDatabase(t.Context(), "shop", "", "", false); err == nil || !strings.Contains(err.Error(), "--overwrite") {
+	if err := b.RestoreDatabase(t.Context(), "shop", "", "", false, Server{}); err == nil || !strings.Contains(err.Error(), "--overwrite") {
 		t.Fatalf("no question asked: %v", err)
 	}
 	if got := sql(t, login, "SELECT note FROM backup_test.orders WHERE id = 1"); got != "today" {
 		t.Fatalf("note is %q", got)
 	}
-	if err := b.RestoreDatabase(t.Context(), "shop", "", "", true); err != nil {
+	if err := b.RestoreDatabase(t.Context(), "shop", "", "", true, Server{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := sql(t, login, "SELECT note = 'today' FROM backup_test.orders WHERE id = 1"); got != "0" {
 		t.Error("--overwrite did not overwrite")
+	}
+}
+
+func TestMySQLRestoreWithAnotherLogin(t *testing.T) {
+	b, login, _ := shopBackup(t)
+	if err := b.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// The server of the configuration is gone and its account could only read.
+	admin := b.cfg.Databases[0].Server
+	b.cfg.Databases[0].Server = Server{Host: "127.0.0.1", Port: 1, User: "reader", Password: "x"}
+	if err := b.RestoreDatabase(t.Context(), "shop", "", "backup_test_copy", false, Server{}); err == nil {
+		t.Fatal("restored to a server that is not there")
+	}
+	if err := b.RestoreDatabase(t.Context(), "shop", "", "backup_test_copy", false, admin); err != nil {
+		t.Fatal(err)
+	}
+	if got := sql(t, login, "SELECT COUNT(*) FROM backup_test_copy.orders"); got != "2" {
+		t.Errorf("%s rows", got)
 	}
 }
 
@@ -331,6 +352,23 @@ func TestIncompleteDump(t *testing.T) {
 		} else if name == "exit code" && !strings.Contains(err.Error(), "Lost connection") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestMySQLIsKilledDuringTheRestore(t *testing.T) {
+	// It has taken all of the dump and dies without a word, before executing it.
+	fakeTool(t, "mysql", "cat > /dev/null; kill -9 $$")
+	if err := loadMySQL(t.Context(), os.DevNull, "shop", strings.NewReader("INSERT INTO a VALUES (1);\n")); err == nil {
+		t.Fatal("reported a complete restore")
+	}
+	ended := filepath.Join(t.TempDir(), "ended")
+	fakeTool(t, "mysql", "cat > /dev/null; echo > "+ended)
+	damaged := io.MultiReader(strings.NewReader("INSERT INTO a "), iotest.ErrReader(errors.New("unexpected end")))
+	if err := loadMySQL(t.Context(), os.DevNull, "shop", damaged); err == nil || !strings.Contains(err.Error(), "unexpected end") {
+		t.Fatalf("the cause is not named: %v", err)
+	}
+	if _, err := os.Stat(ended); err == nil {
+		t.Fatal("mysql saw a normal end after half a statement, and would have executed it")
 	}
 }
 

@@ -106,6 +106,11 @@ func TestS3RoundTrip(t *testing.T) {
 	if body, _ := io.ReadAll(res.Body); len(body) == 0 || int64(len(body)) != c[0].Size || !strings.Contains(link, "X-Amz-Expires=3600") {
 		t.Errorf("link %s: %s, %d bytes", link, res.Status, len(body))
 	}
+	for _, valid := range []time.Duration{0, -time.Hour, 169 * time.Hour} {
+		if _, err := b.URL(t.Context(), "docs", "", valid); err == nil {
+			t.Errorf("a link for %v, which S3 refuses", valid)
+		}
+	}
 	if err := b.store.Delete(t.Context(), c[0].Key); err != nil {
 		t.Fatal(err)
 	}
