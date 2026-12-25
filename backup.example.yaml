@@ -1,0 +1,41 @@
+schedule: "0 2 * * *"        # used by "backup serve"
+timezone: Asia/Bangkok       # for the schedule and for the times in file names
+tmp_dir: /var/tmp            # needs room for the largest compressed backup, twice for a drill
+
+databases:
+  - name: shop               # the name in list, restore and in the bucket
+    host: db.example.com
+    port: 3306
+    user: backup
+    password: "${DB_BACKUP_PASSWORD}"
+    ssl_mode: REQUIRED       # optional, as in mysql --ssl-mode
+    database: shop_production
+
+files:
+  - name: app_storage
+    path: /var/www/app/storage
+    exclude: ["cache/*", "logs/*", "*.tmp"]
+
+s3:                          # or "local: {dir: /mnt/nas/backups}"
+  bucket: my-backups-bucket
+  region: ap-southeast-1
+  prefix: backups/
+  encrypt: true              # SSE-S3; or kms_key: arn:aws:kms:...
+  # endpoint: https://s3.example.com   # other services that speak S3
+  # path_style: true
+
+retention:                   # days, weeks and months that have a backup
+  daily: 7
+  weekly: 4
+  monthly: 3
+
+drill:                       # where "backup drill" restores to; not the production server
+  host: 127.0.0.1
+  user: drill
+  password: "${DRILL_PASSWORD}"
+
+notify:
+  slack_webhook: "${SLACK_WEBHOOK}"
+  # dingtalk_webhook: "${DINGTALK_WEBHOOK}"
+  # dingtalk_secret: "${DINGTALK_SECRET}"
+  on: [success, failure]

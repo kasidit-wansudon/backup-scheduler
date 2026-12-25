@@ -1,0 +1,16 @@
+# Backs up this repository to ./backups. Run it from the repository:
+#   mkdir backups && go run ./cmd/backup run --config examples/files.yaml
+schedule: "0 2 * * *"
+
+files:
+  - name: source
+    path: .
+    exclude: [".git", "backups"]
+
+local:
+  dir: backups
+
+retention:
+  daily: 7
+  weekly: 4
+  monthly: 3
