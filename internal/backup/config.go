@@ -153,6 +153,8 @@ func (c *Config) check() error {
 	if c.Schedule != "" {
 		if c.cron, err = cron.ParseStandard(c.Schedule); err != nil {
 			bad("schedule: %v", err)
+		} else if c.cron.Next(time.Now()).IsZero() {
+			bad("schedule: %q never comes", c.Schedule) // such as 30 February
 		}
 	}
 

@@ -126,4 +126,9 @@ func TestPick(t *testing.T) {
 	if _, err := c.Pick("shop", "2026-04-12"); err == nil {
 		t.Error("found a backup of another source")
 	}
+	for _, date := range []string{"2026-04-1", "2026", "2026-04-10_02", "10.04.2026"} {
+		if o, err := c.Pick("shop", date); err == nil {
+			t.Errorf("%q: guessed %s", date, o.Key)
+		}
+	}
 }

@@ -78,6 +78,9 @@ func TestConfigRefusesTyposAndUnsetVariables(t *testing.T) {
 	if _, err := load(t, minimal+"notify: {slack_webhook: \"${TEST_NOT_SET}\"}\n"); err == nil || !strings.Contains(err.Error(), "TEST_NOT_SET") {
 		t.Errorf("variable: %v", err)
 	}
+	if _, err := load(t, "schedule: \"0 2 30 2 *\"\n"+minimal); err == nil || !strings.Contains(err.Error(), "never comes") {
+		t.Errorf("30 February, serve would back up without a pause: %v", err)
+	}
 	if _, err := load(t, minimal); err != nil {
 		t.Errorf("minimal: %v", err)
 	}

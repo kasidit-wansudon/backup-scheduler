@@ -82,9 +82,15 @@ func (c Catalog) Of(source string) Catalog {
 	return c.where(func(o Object) bool { return o.Source == source })
 }
 
+var datePattern = regexp.MustCompile(`^\d{4}-\d\d-\d\d(_\d{6})?$`)
+
 // Pick returns the newest backup of a source, or the newest whose time starts
 // with date ("2026-04-10" or "2026-04-10_020000").
 func (c Catalog) Pick(source, date string) (Object, error) {
+	if date != "" && !datePattern.MatchString(date) {
+		// "2026-04-1" fits ten days, and the wrong one would be restored.
+		return Object{}, fmt.Errorf("the date %q does not look like 2026-04-10 or 2026-04-10_020000", date)
+	}
 	all := c.Of(source)
 	for _, o := range all {
 		if strings.HasPrefix(o.At.Format(stampLayout), date) {
